@@ -1,60 +1,138 @@
-# Laravel Package Starter
+# Filament Profanity
 
-Шаблон Composer-пакета для PHP 8.3 и Laravel 13. Провайдер на Spatie Laravel Package Tools подхватывается через Laravel package discovery, подключает конфигурацию и позволяет опубликовать её в приложении. Workbench показывает значение из конфигурации на отдельной странице.
+Ресурс Filament 5 для правил фильтра ненормативной лексики. Требуются PHP 8.4+ и Laravel 12 (от 12.40) или 13. Сохранённые в панели правила использует Laravel-адаптер.
 
-## Новый пакет из шаблона
-
-Создайте отдельный репозиторий из полной копии исходников. Используйте `git clone` или **Use this template** на GitHub, если исходный репозиторий отмечен как шаблон. В корне новой копии выполните команду до установки зависимостей.
-
-В репозитории две ветки. `dev` — ветка по умолчанию, в ней идёт разработка. `main` — ветка релизов. GitHub копирует из шаблона только ветку по умолчанию, поэтому при создании отметьте **Include all branches** или передайте флаг `--include-all-branches`:
+## Установка
 
 ```bash
-gh repo create acme/laravel-catalog --public --template apimediaru/laravel-package-starter --include-all-branches --clone
+composer require apimediaru/laravel-profanity:^0.1 apimediaru/filament-profanity:^0.1
+php artisan vendor:publish --tag=profanity-config
 ```
 
-Если пакет создан без этого флага, создайте `main` из `dev` вручную: `git push origin dev:main`.
+Для новой таблицы опубликуйте миграцию адаптера и запустите её.
 
 ```bash
-php configure.php acme/laravel-catalog 'Acme\Catalog' CatalogServiceProvider
+php artisan vendor:publish --tag=profanity-migrations
+php artisan migrate
 ```
 
-Команда обновляет имя Composer-пакета, PHP namespace, имя провайдера и имя конфигурации в исходниках, тестах и Workbench. Ключ конфигурации включает vendor и пакет: для `acme/app.name` он равен `acme--app__name`. Проверьте изменения через `git status` и `git diff`, затем обновите описание в `composer.json`, демо и README под свою задачу. Если зависимости уже установлены, выполните `composer update --lock`, чтобы обновить lock-файл и автозагрузку.
+Задайте модель в `config/profanity.php`.
 
-Архив Composer предназначен для установки пакета в приложение. Полная копия исходников содержит команду `configure.php`, Workbench и тесты.
+```php
+'model' => \ApiMedia\LaravelProfanity\Models\ProfanityRule::class,
+```
+
+Добавьте плагин в метод `panel()` вашего `PanelProvider`.
+
+```php
+use ApiMedia\FilamentProfanity\ProfanityPlugin;
+
+return $panel->plugin(
+    ProfanityPlugin::make()
+        ->navigationGroup('Модерация')
+        ->authorUsing(fn () => auth()->id()),
+);
+```
+
+Стандартный путь ресурса в панели — `profanity-rules`. Настройки можно задать отдельно для каждой панели через `navigationGroup()`, `navigationIcon()`, `navigationSort()`, `navigationLabel()`, `modelLabel()`, `pluralModelLabel()` и `slug()`.
+
+## Модель сайта
+
+Для существующей таблицы укажите её модель в `profanity.model`. Схема ниже подходит для таблицы с `pattern`, `pattern_type`, `is_active`, `created_by` и уникальностью по паттерну. Trait `SoftDeletes` предполагает колонку `deleted_at`. При отсутствии автора или активности передайте `authorColumn: null` или `activeColumn: null` соответственно.
+
+```php
+namespace App\Models;
+
+use ApiMedia\LaravelProfanity\Concerns\HasProfanityRules;
+use ApiMedia\LaravelProfanity\Contracts\ProfanityRuleModel;
+use ApiMedia\LaravelProfanity\ProfanityRuleSchema;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class SiteProfanityRule extends Model implements ProfanityRuleModel
+{
+    use HasProfanityRules, SoftDeletes;
+
+    protected $fillable = ['pattern', 'pattern_type', 'is_active', 'created_by', 'severity'];
+
+    public static function profanityRuleSchema(): ProfanityRuleSchema
+    {
+        return new ProfanityRuleSchema(
+            effectColumn: null,
+            uniqueByPattern: true,
+            noteColumn: null,
+        );
+    }
+}
+```
+
+Имена колонок и режим уникальности берутся из схемы модели. При `effectColumn: null` форма опускает выбор действия. Для стандартного маппинга адаптер применяет такие правила как запреты. При переопределении `toProfanityRule()` валидация и пометка строк используют тот же маппинг.
+
+`authorUsing()` вызывается при создании записи, если схема объявляет колонку автора. Колонка должна допускать массовое присваивание. Колбэк может вернуть числовой или строковый ключ, либо `null`. При отсутствии колбэка значение при создании определяют умолчания модели и базы. По умолчанию таблица показывает идентификатор автора.
+
+## Расширение формы и таблицы
+
+Колбэки получают настроенные компоненты Filament. Например, если таблица сайта содержит `severity`, а модель определяет связь `author()`, панель может сохранить дополнительное поле и показывать имя автора.
+
+```php
+use ApiMedia\FilamentProfanity\ProfanityPlugin;
+use App\Models\SiteProfanityRule;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+$plugin = ProfanityPlugin::make()
+    ->authorUsing(fn () => auth()->id())
+    ->modifyFormUsing(function (Schema $schema): void {
+        $schema->components([
+            ...$schema->getComponents(withHidden: true),
+            TextInput::make('severity')->label('Важность')->required(),
+        ]);
+    })
+    ->modifyTableUsing(function (Table $table): void {
+        $table
+            ->modifyQueryUsing(fn (Builder $query) => $query->with('author'))
+            ->pushColumns([
+                TextColumn::make('severity')->label('Важность'),
+                TextColumn::make(SiteProfanityRule::profanityRuleSchema()->authorColumn)
+                    ->label('Автор')
+                    ->state(fn (SiteProfanityRule $record) => $record->author?->name),
+            ]);
+    });
+```
+
+`pushColumns()` заменяет колонку с тем же именем. Для более глубокой настройки унаследуйте `ApiMedia\FilamentProfanity\Resources\ProfanityRuleResource` и передайте потомка в `->resource(SiteRuleResource::class)`. Потомок может оставить унаследованные страницы списка, создания и правки.
+
+## Права, корзина и фильтрация
+
+- Панель отвечает за аутентификацию. Filament использует Laravel-политику настроенной модели. Массовые операции проверяют разрешение для группы и каждой записи. Переключение активности требует права на изменение.
+- С `SoftDeletes` доступны корзина, восстановление и окончательное удаление. При конфликте восстановление пропускает запись и сообщает идентификатор существующего правила. Проверка следует режиму уникальности модели. Для защиты от параллельных записей задайте соответствующее уникальное ограничение в БД.
+- Если валидатор нашёл совпадение в корзине, уполномоченный пользователь может восстановить запись ссылкой под ошибкой. Черновик формы остаётся на месте.
+- Невалидные сохранённые строки отмечены в списке. Подсказка показывает причину. Изменения правил видны при следующем разрешении `ProfanityContract` в новом scope запроса или задания.
+- Встроенные словари и исключения настраиваются в адаптере. Ресурс редактирует правила выбранной Eloquent-модели.
+
+Опубликовать переводы на русский и английский можно командой:
+
+```bash
+php artisan vendor:publish --tag=filament-profanity-translations
+```
+
+Метки действий «Запретить» и «Разрешить» и ошибки валидации поставляет адаптер. Они публикуются через `profanity-translations`.
 
 ## Разработка
-
-Выполняйте команды из корня пакета в окружении с PHP 8.3+ и Composer 2. При разработке в Docker установку и проверки запускайте внутри PHP-контейнера, в который смонтирован checkout.
 
 ```bash
 composer install
 composer test
+vendor/bin/pest --order-by=random
 composer lint
 composer analyse
+composer validate --strict
+bash .github/tests/workbench.sh
 ```
 
-`composer format` применяет Laravel Pint. `composer lint` проверяет форматирование без правок. Pest запускает тесты в Testbench, Larastan анализирует код пакета и маршруты Workbench. GitHub Actions выполняет проверки на push и pull request.
-
-## Workbench
-
-```bash
-composer workbench:build
-composer workbench:serve
-```
-
-При сборке Workbench создаёт локальный ключ шифрования в игнорируемом `workbench/.env` и синхронизирует окружение Testbench. Повторная сборка сохраняет ключ. Откройте `http://localhost:8000`. В Docker запускайте `composer workbench:serve -- --host=0.0.0.0` и публикуйте порт контейнера через `127.0.0.1:8000:8000`. Страница показывает настройку `message` из [`config/apimediaru--laravel-package-starter.php`](config/apimediaru--laravel-package-starter.php). Для этого примера не нужны база данных и сборка фронтенда. Демонстрационные маршруты и шаблоны находятся в `workbench/`.
-
-## Публикация и установка
-
-После проверок создайте и отправьте тег релиза, например `v0.1.0`, и зарегистрируйте URL репозитория в Packagist. Composer определит версию по Git-тегу. Правила в `.gitattributes` исключают Workbench, тесты и конфигурацию инструментов разработки из архива релиза.
-
-После публикации добавьте пакет в Laravel-приложение. Для пакета, созданного из этого шаблона, подставьте своё Composer-имя и класс провайдера.
-
-```bash
-composer require apimediaru/laravel-package-starter
-php artisan vendor:publish --provider='ApiMedia\LaravelPackageStarter\LaravelPackageStarterServiceProvider'
-```
-
-Публикация конфигурации нужна для изменения значений в приложении. По умолчанию Laravel использует конфигурацию из пакета.
+Для локальной панели выполните `composer workbench:build` и `composer workbench:serve`, затем откройте `http://localhost:8000/admin/profanity-rules`. Workbench использует отдельную SQLite-базу и локальную панель без входа. Тесты Pest используют Testbench и SQLite в памяти.
 
 Лицензия [MIT](LICENSE).

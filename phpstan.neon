@@ -6,5 +6,5 @@ parameters:
     level: 5
     paths:
         - src
-        - workbench/routes
+        - workbench/app
     tmpDir: .phpstan-cache

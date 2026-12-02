@@ -3,13 +3,20 @@ laravel: '@testbench'
 env:
   - CACHE_STORE=array
   - SESSION_DRIVER=array
+  - DB_CONNECTION=sqlite
 
 providers:
-  - ApiMedia\LaravelPackageStarter\LaravelPackageStarterServiceProvider
+  - ApiMedia\FilamentProfanity\FilamentProfanityServiceProvider
+  - Workbench\App\Providers\WorkbenchPanelProvider
+
+migrations:
+  - vendor/apimediaru/laravel-profanity/database/migrations
 
 workbench:
-  start: /
+  start: /admin/profanity-rules
   install: true
-  discovers:
-    web: true
-    views: true
+  build:
+    - create-sqlite-db
+    - migrate:
+        --database: sqlite
+    - filament-assets
