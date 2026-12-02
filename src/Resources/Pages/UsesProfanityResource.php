@@ -5,13 +5,17 @@ namespace ApiMedia\FilamentProfanity\Resources\Pages;
 use ApiMedia\FilamentProfanity\ProfanityPlugin;
 use ApiMedia\FilamentProfanity\Resources\ProfanityRuleResource;
 use Filament\Panel;
-use Filament\Support\Components\Attributes\Unexposed;
 
 /** @internal */
 trait UsesProfanityResource
 {
+    public function bootUsesProfanityResource(): void
+    {
+        // Livewire calls mount() before Filament's resource authorization hook.
+        static::authorizeResourceAccess();
+    }
+
     /** @return class-string<ProfanityRuleResource> */
-    #[Unexposed]
     public static function getResource(): string
     {
         return self::resourceForPanel();
@@ -27,25 +31,21 @@ trait UsesProfanityResource
         return ProfanityPlugin::forPanel($panel)->resourceClass ?? ProfanityRuleResource::class;
     }
 
-    #[Unexposed]
     public static function isEmailVerificationRequired(Panel $panel): bool
     {
         return self::resourceForPanel($panel)::isEmailVerificationRequired($panel);
     }
 
-    #[Unexposed]
     public static function getEmailVerifiedMiddleware(Panel $panel): string
     {
         return self::resourceForPanel($panel)::getEmailVerifiedMiddleware($panel);
     }
 
-    #[Unexposed]
     public static function isTenantSubscriptionRequired(Panel $panel): bool
     {
         return self::resourceForPanel($panel)::isTenantSubscriptionRequired($panel);
     }
 
-    #[Unexposed]
     public static function getTenantSubscribedMiddleware(Panel $panel): string
     {
         return self::resourceForPanel($panel)::getTenantSubscribedMiddleware($panel);

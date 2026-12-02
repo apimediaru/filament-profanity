@@ -10,10 +10,9 @@ use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Throwable;
 
-/** @internal */
-final class RestoreRule
+final class RestoreProfanityRuleAction
 {
-    public static function single(?string $name = null): RestoreAction
+    public static function make(?string $name = null): RestoreAction
     {
         return RestoreAction::make($name)
             ->before(function (RestoreAction $action, Model&ProfanityRuleModel $record): void {
@@ -30,6 +29,7 @@ final class RestoreRule
             });
     }
 
+    /** @internal */
     public static function bulk(): RestoreBulkAction
     {
         return RestoreBulkAction::make()

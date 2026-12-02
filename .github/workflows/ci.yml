@@ -15,6 +15,9 @@ jobs:
           - php: '8.4'
             laravel: '12.0'
           - php: '8.4'
+            laravel: '12.0'
+            composer-flags: --prefer-lowest
+          - php: '8.4'
             laravel: '13.0'
           - php: '8.5'
             laravel: '13.0'
@@ -31,13 +34,18 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ${{ steps.composer-cache.outputs.path }}
-          key: composer-${{ runner.os }}-${{ matrix.php }}-${{ matrix.laravel }}-${{ hashFiles('composer.json') }}
+          key: composer-${{ runner.os }}-${{ matrix.php }}-${{ matrix.laravel }}-${{ matrix.composer-flags }}-${{ hashFiles('composer.json') }}
           restore-keys: composer-${{ runner.os }}-${{ matrix.php }}-
       - run: composer validate --strict
-      - run: composer update --with "laravel/framework:^${{ matrix.laravel }}" --prefer-dist --no-interaction --no-progress
+      - run: composer update --with "laravel/framework:^${{ matrix.laravel }}" --prefer-dist --no-interaction --no-progress ${{ matrix.composer-flags }}
+        env:
+          COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.composer-flags == '--prefer-lowest' && '1' || '' }}
       - run: composer test
       - run: vendor/bin/pest --order-by=random
       - run: composer lint
       - run: composer analyse
       - run: bash .github/tests/workbench.sh
       - run: bash .github/tests/release.sh "${{ matrix.laravel }}"
+        env:
+          COMPOSER_PREFER_LOWEST: ${{ matrix.composer-flags == '--prefer-lowest' && '1' || '' }}
+          COMPOSER_NO_SECURITY_BLOCKING: ${{ matrix.composer-flags == '--prefer-lowest' && '1' || '' }}

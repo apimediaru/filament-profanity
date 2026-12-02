@@ -2,7 +2,7 @@
 
 namespace ApiMedia\FilamentProfanity\Resources;
 
-use ApiMedia\FilamentProfanity\Actions\RestoreRule;
+use ApiMedia\FilamentProfanity\Actions\RestoreProfanityRuleAction;
 use ApiMedia\FilamentProfanity\ProfanityPlugin;
 use ApiMedia\FilamentProfanity\Resources\Pages\CreateRule;
 use ApiMedia\FilamentProfanity\Resources\Pages\EditRule;
@@ -37,21 +37,54 @@ use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Validator;
-use LogicException;
+use InvalidArgumentException;
+use ReflectionClass;
 use UnitEnum;
 
-/** @extends resource<Model&ProfanityRuleModel> */
 class ProfanityRuleResource extends Resource
 {
-    /** @return class-string<Model&ProfanityRuleModel> */
+    protected static ?string $slug = 'profanity-rules';
+
+    /**
+     * Returns a placeholder while profanity.model is missing or invalid; access is denied then.
+     *
+     * @return class-string<Model&ProfanityRuleModel>
+     */
     public static function getModel(): string
     {
-        return ProfanityFilter::ruleModel()
-            ?? throw new LogicException('Set profanity.model to an Eloquent model implementing ProfanityRuleModel before using the Filament profanity resource.');
+        try {
+            return ProfanityFilter::ruleModel() ?? UnconfiguredRuleModel::class;
+        } catch (InvalidArgumentException) {
+            return UnconfiguredRuleModel::class;
+        }
+    }
+
+    public static function canAccess(): bool
+    {
+        return self::hasRuleModel()
+            && parent::canAccess()
+            && (ProfanityPlugin::forPanel()?->accessCondition?->__invoke() ?? true);
+    }
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return self::hasRuleModel() && parent::shouldRegisterNavigation();
+    }
+
+    private static function hasRuleModel(): bool
+    {
+        try {
+            $model = ProfanityFilter::ruleModel();
+
+            return $model !== null && (new ReflectionClass($model))->isInstantiable();
+        } catch (InvalidArgumentException) {
+            return false;
+        }
     }
 
     public static function getModelLabel(): string
@@ -79,9 +112,9 @@ class ProfanityRuleResource extends Resource
         return ProfanityPlugin::forPanel()->navigationSort ?? parent::getNavigationSort();
     }
 
-    public static function getNavigationLabel(): string|Htmlable
+    public static function getNavigationLabel(): string
     {
-        return ProfanityPlugin::forPanel()->navigationLabel ?? parent::getNavigationLabel();
+        return ProfanityPlugin::forPanel()->navigationLabel ?? static::$navigationLabel ?? static::getTitleCasePluralModelLabel();
     }
 
     public static function getSlug(?Panel $panel = null): string
@@ -89,12 +122,31 @@ class ProfanityRuleResource extends Resource
         return ProfanityPlugin::forPanel($panel)->slug ?? parent::getSlug($panel);
     }
 
+    public static function getRecordRouteBindingEloquentQuery(): Builder
+    {
+        $query = parent::getRecordRouteBindingEloquentQuery();
+
+        return self::usesSoftDeletes() ? $query->withoutGlobalScope(SoftDeletingScope::class) : $query;
+    }
+
     public static function getPages(): array
     {
+        $pages = static::getRulePageClasses();
+
         return [
-            'index' => ListRules::route('/'),
-            'create' => CreateRule::route('/create'),
-            'edit' => EditRule::route('/{record}/edit'),
+            'index' => $pages['index']::route('/'),
+            'create' => $pages['create']::route('/create'),
+            'edit' => $pages['edit']::route('/{record}/edit'),
+        ];
+    }
+
+    /** @return array{index: class-string<ListRules>, create: class-string<CreateRule>, edit: class-string<EditRule>} */
+    protected static function getRulePageClasses(): array
+    {
+        return [
+            'index' => ListRules::class,
+            'create' => CreateRule::class,
+            'edit' => EditRule::class,
         ];
     }
 
@@ -106,7 +158,7 @@ class ProfanityRuleResource extends Resource
         if ($columns->effectColumn !== null) {
             $fields[] = Select::make($columns->effectColumn)
                 ->label(__('filament-profanity::rules.effect'))
-                ->options(static::effectOptions())
+                ->options(self::effectOptions())
                 ->default(ProfanityRuleEffect::Block->value)
                 ->required();
         }
@@ -118,14 +170,14 @@ class ProfanityRuleResource extends Resource
             ->rule(fn (?Model $record): ProfanityPattern => new ProfanityPattern(ignoreId: $record?->getKey()))
             ->dehydrateStateUsing(fn (?string $state): ?string => $state === null ? null : ProfanityRuleInspector::normalizePattern($state));
 
-        if (static::usesSoftDeletes()) {
-            $pattern->belowErrorMessage([static::restoreHint($pattern)]);
+        if (self::usesSoftDeletes()) {
+            $pattern->belowErrorMessage([self::restoreHint($pattern)]);
         }
 
         $fields[] = $pattern;
         $fields[] = Select::make($columns->patternTypeColumn)
             ->label(__('filament-profanity::rules.pattern_type'))
-            ->options(static::typeOptions())
+            ->options(self::typeOptions())
             ->default(ProfanityPatternType::Exact->value)
             ->required();
 
@@ -152,7 +204,7 @@ class ProfanityRuleResource extends Resource
         $model = static::getModel();
         $schema = $model::profanityRuleSchema();
         $typeLabel = __('filament-profanity::rules.pattern_type');
-        $types = static::typeOptions();
+        $types = self::typeOptions();
 
         $columns = [];
         $filters = [
@@ -161,29 +213,31 @@ class ProfanityRuleResource extends Resource
 
         if ($schema->effectColumn !== null) {
             $label = __('filament-profanity::rules.effect');
-            $effects = static::effectOptions();
-            $columns[] = static::optionColumn($schema->effectColumn, $label, $effects);
+            $effects = self::effectOptions();
+            $columns[] = self::optionColumn($schema->effectColumn, $label, $effects);
             $filters[] = SelectFilter::make($schema->effectColumn)->label($label)->options($effects);
         }
 
         $columns[] = TextColumn::make($schema->patternColumn)
             ->label(__('filament-profanity::rules.pattern'))
-            ->searchable();
-        $columns[] = static::optionColumn($schema->patternTypeColumn, $typeLabel, $types);
+            ->searchable()
+            ->sortable();
+        $columns[] = self::optionColumn($schema->patternTypeColumn, $typeLabel, $types)->sortable();
 
         if ($schema->activeColumn !== null) {
             $label = __('filament-profanity::rules.active');
-            $columns[] = IconColumn::make($schema->activeColumn)->label($label)->boolean();
+            $columns[] = IconColumn::make($schema->activeColumn)->label($label)->boolean()->sortable();
             $filters[] = TernaryFilter::make($schema->activeColumn)->label($label);
         }
 
         if ($schema->authorColumn !== null) {
-            $columns[] = TextColumn::make($schema->authorColumn)->label(__('filament-profanity::rules.author'));
+            $columns[] = TextColumn::make($schema->authorColumn)->label(__('filament-profanity::rules.author'))->sortable();
         }
 
         $instance = new $model;
         if ($instance->usesTimestamps() && ($createdAt = $instance->getCreatedAtColumn()) !== null) {
             $columns[] = TextColumn::make($createdAt)->label(__('filament-profanity::rules.created_at'))->dateTime()->sortable();
+            $table->defaultSort($createdAt, 'desc');
         }
 
         $columns[] = TextColumn::make('profanity_validation')
@@ -203,17 +257,24 @@ class ProfanityRuleResource extends Resource
                     : __('filament-profanity::rules.activate'))
                 ->authorize(fn (Model $record): bool => static::canEdit($record))
                 ->hidden(fn (Model $record): bool => method_exists($record, 'trashed') && $record->trashed())
-                ->action(fn (Model $record): bool => $record->setAttribute($active, ! $record->getAttribute($active))->save());
+                ->successNotificationTitle(__('filament-profanity::rules.activity_updated'))
+                ->action(function (Action $action, Model $record) use ($active): void {
+                    $record->setAttribute($active, ! $record->getAttribute($active));
+
+                    if ($record->save()) {
+                        $action->success();
+                    }
+                });
         }
 
         $actions[] = DeleteAction::make();
         $bulkActions = [DeleteBulkAction::make()->authorizeIndividualRecords()];
 
-        if (static::usesSoftDeletes()) {
+        if (self::usesSoftDeletes()) {
             $filters[] = TrashedFilter::make();
-            $actions[] = RestoreRule::single();
+            $actions[] = RestoreProfanityRuleAction::make();
             $actions[] = ForceDeleteAction::make();
-            $bulkActions[] = RestoreRule::bulk();
+            $bulkActions[] = RestoreProfanityRuleAction::bulk();
             $bulkActions[] = ForceDeleteBulkAction::make()->authorizeIndividualRecords();
         }
 
@@ -229,11 +290,31 @@ class ProfanityRuleResource extends Resource
         return $table;
     }
 
-    protected static function restoreHint(TextInput $pattern): RestoreAction
+    private static function restoreHint(TextInput $pattern): RestoreAction
     {
-        $match = fn (): ?Model => self::trashedRuleMatching($pattern);
+        $previousInput = null;
+        $target = null;
+        $match = function () use ($pattern, &$previousInput, &$target): ?Model {
+            if (! $pattern->getLivewire()->getErrorBag()->has($pattern->getStatePath())) {
+                return null;
+            }
 
-        return RestoreRule::single('restoreTrashedRule')
+            $rawState = $pattern->getContainer()->getRawState();
+            $state = $rawState instanceof Arrayable ? $rawState->toArray() : $rawState;
+            $record = $pattern->getRecord();
+            $ignoreId = $record instanceof Model ? $record->getKey() : null;
+            $input = [$state, $ignoreId];
+
+            // Filament shares this field instance across evaluations in the same round trip.
+            if ($input !== $previousInput) {
+                $target = self::trashedRuleMatching($pattern->getName(), $state, $ignoreId);
+                $previousInput = $input;
+            }
+
+            return $target;
+        };
+
+        return RestoreProfanityRuleAction::make('restoreTrashedRule')
             ->modal(false)
             ->label(__('filament-profanity::rules.restore_trashed'))
             ->record($match)
@@ -250,19 +331,11 @@ class ProfanityRuleResource extends Resource
             });
     }
 
-    private static function trashedRuleMatching(TextInput $pattern): ?Model
+    /** @param array<mixed> $state */
+    private static function trashedRuleMatching(string $field, array $state, int|string|null $ignoreId): ?Model
     {
-        if (! $pattern->getLivewire()->getErrorBag()->has($pattern->getStatePath())) {
-            return null;
-        }
-
-        $state = $pattern->getContainer()->getRawState();
-        $record = $pattern->getRecord();
-        $rule = new ProfanityPattern(ignoreId: $record instanceof Model ? $record->getKey() : null);
-        Validator::make(
-            ['fields' => $state instanceof Arrayable ? $state->toArray() : $state],
-            ['fields.'.$pattern->getName() => [$rule]],
-        )->fails();
+        $rule = new ProfanityPattern(ignoreId: $ignoreId);
+        Validator::make(['fields' => $state], ['fields.'.$field => [$rule]])->fails();
 
         if (($id = $rule->trashedRuleId()) === null) {
             return null;
@@ -274,13 +347,13 @@ class ProfanityRuleResource extends Resource
         return $target && method_exists($target, 'trashed') && $target->trashed() ? $target : null;
     }
 
-    protected static function usesSoftDeletes(): bool
+    private static function usesSoftDeletes(): bool
     {
         return in_array(SoftDeletes::class, class_uses_recursive(static::getModel()), true);
     }
 
     /** @param array<string, string> $options */
-    protected static function optionColumn(string $column, string $label, array $options): TextColumn
+    private static function optionColumn(string $column, string $label, array $options): TextColumn
     {
         return TextColumn::make($column)
             ->label($label)
@@ -289,7 +362,7 @@ class ProfanityRuleResource extends Resource
     }
 
     /** @return array<string, string> */
-    protected static function effectOptions(): array
+    private static function effectOptions(): array
     {
         $options = [];
         foreach (ProfanityRuleEffect::cases() as $effect) {
@@ -300,7 +373,7 @@ class ProfanityRuleResource extends Resource
     }
 
     /** @return array<string, string> */
-    protected static function typeOptions(): array
+    private static function typeOptions(): array
     {
         $options = [];
         foreach (ProfanityPatternType::cases() as $type) {

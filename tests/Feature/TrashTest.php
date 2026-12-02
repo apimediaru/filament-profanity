@@ -3,12 +3,14 @@
 use ApiMedia\FilamentProfanity\Resources\Pages\CreateRule;
 use ApiMedia\FilamentProfanity\Resources\Pages\EditRule;
 use ApiMedia\FilamentProfanity\Resources\Pages\ListRules;
+use ApiMedia\FilamentProfanity\Resources\ProfanityRuleResource;
 use ApiMedia\FilamentProfanity\Tests\Fixtures\KeepRulesPolicy;
 use ApiMedia\FilamentProfanity\Tests\Fixtures\TrashableRule;
 use ApiMedia\LaravelProfanity\Models\ProfanityRule;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Livewire;
 
@@ -159,4 +161,72 @@ it('restores only trashed rows when the selected rows include a live rule', func
         ->callAction(TestAction::make('restore')->table()->bulk());
 
     expect($restored)->toBe([$trashed->getKey()]);
+});
+
+it('opens a trashed rule and restores it from the edit header', function (): void {
+    $record = ProfanityRule::create(['pattern' => 'лотос', 'pattern_type' => 'exact']);
+    $record->delete();
+
+    $this->get(ProfanityRuleResource::getUrl('edit', ['record' => $record]))->assertOk();
+
+    Livewire::test(EditRule::class, ['record' => $record->getKey()])
+        ->assertActionHidden('delete')
+        ->assertActionVisible('forceDelete')
+        ->callAction('restore')
+        ->assertActionVisible('delete')
+        ->assertActionHidden('restore')
+        ->assertActionHidden('forceDelete');
+    expect($record->refresh()->trashed())->toBeFalse();
+});
+
+it('cancels a conflicting restore from the edit header', function (): void {
+    Config::set('profanity.model', TrashableRule::class);
+    $record = TrashableRule::create(['expression' => 'лотос', 'kind' => 'exact']);
+    $record->delete();
+    $live = TrashableRule::create(['expression' => 'лотос', 'kind' => 'wildcard']);
+
+    Livewire::test(EditRule::class, ['record' => $record->getKey()])
+        ->callAction('restore')
+        ->assertNotified('Активное правило с таким паттерном уже есть: #'.$live->getKey());
+    expect($record->refresh()->trashed())->toBeTrue();
+});
+
+it('resolves the trash hint once per round trip with the current form state', function (): void {
+    $first = ProfanityRule::create(['pattern' => 'лотос', 'pattern_type' => 'exact']);
+    $second = ProfanityRule::create(['pattern' => 'слива', 'pattern_type' => 'exact']);
+    $first->delete();
+    $second->delete();
+    $form = Livewire::test(CreateRule::class)->fillForm(['pattern' => 'лотос']);
+
+    DB::enableQueryLog();
+    $form->call('create')->assertSee('Восстановить правило из корзины');
+    expect(count(DB::getQueryLog()))->toBeLessThanOrEqual(5);
+
+    DB::flushQueryLog();
+    $form->fillForm(['note' => 'Черновик'])->assertSee('Восстановить правило из корзины');
+    expect(count(DB::getQueryLog()))->toBeLessThanOrEqual(3);
+    DB::disableQueryLog();
+
+    $first->forceDelete();
+    $form->call('$refresh')->assertDontSee('Восстановить правило из корзины');
+
+    $form->fillForm(['pattern' => 'слива'])
+        ->callAction(TestAction::make('restoreTrashedRule')->schemaComponent('pattern', 'form'))
+        ->assertFormSet(['note' => 'Черновик']);
+    expect($second->refresh()->trashed())->toBeFalse();
+});
+
+it('hides edit header actions forbidden by the model policy', function (): void {
+    $record = ProfanityRule::create(['pattern' => 'лотос', 'pattern_type' => 'exact']);
+    $this->actingAs(new GenericUser(['id' => 7]));
+    Gate::before(fn (GenericUser $user, string $ability): ?bool => in_array($ability, ['delete', 'restore', 'forceDelete'], true) ? false : null);
+
+    Livewire::test(EditRule::class, ['record' => $record->getKey()])
+        ->assertActionHidden('delete');
+
+    $record->delete();
+
+    Livewire::test(EditRule::class, ['record' => $record->getKey()])
+        ->assertActionHidden('restore')
+        ->assertActionHidden('forceDelete');
 });

@@ -65,6 +65,13 @@ final class ProfanityPlugin implements Plugin
      */
     public private(set) ?Closure $tableModifier = null;
 
+    /**
+     * @internal
+     *
+     * @var (Closure(): bool)|null
+     */
+    public private(set) ?Closure $accessCondition = null;
+
     /** @internal */
     public static function forPanel(?Panel $panel = null): ?self
     {
@@ -144,6 +151,14 @@ final class ProfanityPlugin implements Plugin
     public function slug(?string $slug): self
     {
         $this->slug = $slug;
+
+        return $this;
+    }
+
+    /** @param Closure(): bool $callback */
+    public function canAccessUsing(Closure $callback): self
+    {
+        $this->accessCondition = $callback;
 
         return $this;
     }

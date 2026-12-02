@@ -8,6 +8,11 @@ use Filament\Schemas\Schema;
 
 class CustomRuleResource extends ProfanityRuleResource
 {
+    protected static function getRulePageClasses(): array
+    {
+        return [...parent::getRulePageClasses(), 'edit' => CustomEditRule::class];
+    }
+
     public static function form(Schema $schema): Schema
     {
         parent::form($schema);
