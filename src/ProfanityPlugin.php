@@ -2,6 +2,7 @@
 
 namespace ApiMedia\FilamentProfanity;
 
+use ApiMedia\FilamentProfanity\Resources\Pages\DebugRules;
 use ApiMedia\FilamentProfanity\Resources\ProfanityRuleResource;
 use BackedEnum;
 use Closure;
@@ -14,6 +15,11 @@ use UnitEnum;
 
 final class ProfanityPlugin implements Plugin
 {
+    /** @var class-string<DebugRules>|null */
+    public private(set) ?string $debugPage = null;
+
+    public private(set) int $debugMaxLength = 2000;
+
     private const ID = 'filament-profanity';
 
     /**
@@ -94,6 +100,9 @@ final class ProfanityPlugin implements Plugin
     public function register(Panel $panel): void
     {
         $panel->resources([$this->resourceClass]);
+        if ($this->debugPage !== null) {
+            $panel->livewireComponents([$this->debugPage]);
+        }
     }
 
     public function boot(Panel $panel): void {}
@@ -102,6 +111,18 @@ final class ProfanityPlugin implements Plugin
     public function resource(string $resource): self
     {
         $this->resourceClass = $resource;
+
+        return $this;
+    }
+
+    /** @param class-string $page */
+    public function debugger(string $page = DebugRules::class, int $maxLength = 2000): self
+    {
+        if (! is_a($page, DebugRules::class, true) || $maxLength < 1) {
+            throw new \InvalidArgumentException('Expected a DebugRules page class and a positive text limit.');
+        }
+        $this->debugPage = $page;
+        $this->debugMaxLength = $maxLength;
 
         return $this;
     }

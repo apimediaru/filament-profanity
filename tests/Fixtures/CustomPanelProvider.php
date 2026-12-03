@@ -16,6 +16,7 @@ class CustomPanelProvider extends PanelProvider
             ->middleware(['web'])
             ->plugin(ProfanityPlugin::make()
                 ->resource(CustomRuleResource::class)
+                ->debugger(CustomDebugRules::class, maxLength: 80)
                 ->slug('dictionary'));
     }
 }

@@ -10,6 +10,7 @@ final class FilamentProfanityServiceProvider extends ServiceProvider
     {
         $path = __DIR__.'/../lang';
 
+        $this->loadViewsFrom(__DIR__.'/../resources/views', 'filament-profanity');
         $this->loadTranslationsFrom($path, 'filament-profanity');
 
         $this->publishes([

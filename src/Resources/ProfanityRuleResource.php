@@ -22,6 +22,7 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\ForceDeleteBulkAction;
 use Filament\Actions\RestoreAction;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -130,14 +131,28 @@ class ProfanityRuleResource extends Resource
         return self::usesSoftDeletes() ? $query->withoutGlobalScope(SoftDeletingScope::class) : $query;
     }
 
+    public static function routes(Panel $panel, ?\Closure $registerPageRoutes = null): void
+    {
+        // Filament asks for getPages() without passing the panel while building routes.
+        $previous = Filament::getCurrentPanel();
+        Filament::setCurrentPanel($panel);
+        try {
+            parent::routes($panel, $registerPageRoutes);
+        } finally {
+            Filament::setCurrentPanel($previous);
+        }
+    }
+
     public static function getPages(): array
     {
         $pages = static::getRulePageClasses();
+        $debug = ProfanityPlugin::forPanel()?->debugPage;
 
         return [
             'index' => $pages['index']::route('/'),
             'create' => $pages['create']::route('/create'),
             'edit' => $pages['edit']::route('/{record}/edit'),
+            ...($debug === null ? [] : ['debug' => $debug::route('/debug')]),
         ];
     }
 
