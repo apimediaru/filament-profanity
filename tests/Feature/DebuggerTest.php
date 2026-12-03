@@ -14,7 +14,9 @@ it('registers the debugger and its button only for the enabled panel', function 
     $this->get('/admin/profanity-rules/debug')->assertNotFound();
     $this->get('/admin/profanity-rules')->assertOk()->assertDontSee('Отладка фильтра');
     $this->get('/custom/dictionary')->assertOk()->assertSee('Отладка фильтра');
-    $this->get('/custom/dictionary/debug')->assertOk()->assertSee('Текст для проверки');
+    $this->get('/custom/dictionary/debug')->assertOk()->assertSee('Текст для проверки')
+        ->assertSee('Введите или вставьте текст…')->assertSee('Результат появится после ввода текста.')
+        ->assertSee('Причина решения');
     Filament::setCurrentPanel(Filament::getPanel('admin'));
     Livewire::test(DebugRules::class)->assertForbidden();
 });
@@ -30,7 +32,7 @@ it('explains overlaps and links database rules according to update permission', 
     config(['profanity.dictionaries' => ['garden' => ['roots' => ['лот']]], 'profanity.allow' => ['сад']]);
     $url = CustomRuleResource::getUrl('edit', ['record' => $record]);
     $page = Livewire::test(CustomDebugRules::class)->set('text', 'лотос сад')
-        ->assertSee('***** сад')->assertSee('Найдены совпадения')->assertSee('garden')
+        ->assertSee('***** сад')->assertSee('Фильтр применил маску')->assertSee('garden')
         ->assertSee('database')->assertSee('#'.$record->getKey())->assertSee($url);
     $page->set('selected', 1)->assertSee('Разрешает')->assertDontSee($url);
     $editable = false;
@@ -55,5 +57,5 @@ it('shows the live filter result when the host supplies a filter without explana
         }
     });
     Livewire::test(CustomDebugRules::class)->set('text', 'текст')->assertSee('[скрыто]')
-        ->assertSee('Найдены совпадения')->assertSee('не поддерживает подробный разбор');
+        ->assertSee('Фильтр применил маску')->assertSee('не поддерживает подробный разбор');
 });
