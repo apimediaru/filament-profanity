@@ -28,6 +28,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Panel;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -153,18 +154,10 @@ class ProfanityRuleResource extends Resource
     public static function form(Schema $schema): Schema
     {
         $columns = static::getModel()::profanityRuleSchema();
-        $fields = [];
-
-        if ($columns->effectColumn !== null) {
-            $fields[] = Select::make($columns->effectColumn)
-                ->label(__('filament-profanity::rules.effect'))
-                ->options(self::effectOptions())
-                ->default(ProfanityRuleEffect::Block->value)
-                ->required();
-        }
 
         $pattern = TextInput::make($columns->patternColumn)
             ->label(__('filament-profanity::rules.pattern'))
+            ->columnSpanFull()
             ->required()
             ->rule('string')
             ->rule(fn (?Model $record): ProfanityPattern => new ProfanityPattern(ignoreId: $record?->getKey()))
@@ -174,25 +167,42 @@ class ProfanityRuleResource extends Resource
             $pattern->belowErrorMessage([self::restoreHint($pattern)]);
         }
 
-        $fields[] = $pattern;
-        $fields[] = Select::make($columns->patternTypeColumn)
-            ->label(__('filament-profanity::rules.pattern_type'))
-            ->options(self::typeOptions())
-            ->default(ProfanityPatternType::Exact->value)
-            ->required();
+        $fields = [
+            $pattern,
+            Select::make($columns->patternTypeColumn)
+                ->label(__('filament-profanity::rules.pattern_type'))
+                ->options(self::typeOptions())
+                ->default(ProfanityPatternType::Exact->value)
+                ->required(),
+        ];
+
+        if ($columns->effectColumn !== null) {
+            $fields[] = Select::make($columns->effectColumn)
+                ->label(__('filament-profanity::rules.effect'))
+                ->options(self::effectOptions())
+                ->default(ProfanityRuleEffect::Block->value)
+                ->required();
+        }
 
         if ($columns->activeColumn !== null) {
             $fields[] = Toggle::make($columns->activeColumn)
                 ->label(__('filament-profanity::rules.active'))
+                ->columnSpanFull()
                 ->default(true);
         }
 
         if ($columns->noteColumn !== null) {
             $fields[] = Textarea::make($columns->noteColumn)
-                ->label(__('filament-profanity::rules.note'));
+                ->label(__('filament-profanity::rules.note'))
+                ->columnSpanFull();
         }
 
-        $schema->components($fields);
+        $schema->components([
+            Section::make(__('filament-profanity::rules.rule_section'))
+                ->columnSpanFull()
+                ->columns($columns->effectColumn === null ? 1 : 2)
+                ->schema($fields),
+        ]);
         $modifyForm = ProfanityPlugin::forPanel()?->formModifier;
         $modifyForm?->__invoke($schema);
 

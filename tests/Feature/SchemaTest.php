@@ -7,9 +7,30 @@ use ApiMedia\FilamentProfanity\Tests\Fixtures\SiteRule;
 use ApiMedia\LaravelProfanity\Models\ProfanityRule;
 use ApiMedia\LaravelProfanity\ProfanityRuleInspector;
 use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\Field;
+use Filament\Schemas\Components\Section;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
+
+it('groups the rule fields in one translated card', function (string $model, string $locale, string $heading, array $fields): void {
+    Config::set('profanity.model', $model);
+    app()->setLocale($locale);
+
+    $form = Livewire::test(CreateRule::class)->instance()->getSchema('form');
+    $components = $form->getComponents();
+
+    expect($components)->toHaveCount(1);
+    [$card] = $components;
+    expect($card)->toBeInstanceOf(Section::class)
+        ->and($card->getHeading())->toBe($heading)
+        ->and(array_map(fn (Field $field): string => $field->getName(), $card->getChildSchema()->getComponents()))
+        ->toEqualCanonicalizing($fields);
+})->with([
+    'standard rule in Russian' => [ProfanityRule::class, 'ru', 'Правило', ['pattern', 'pattern_type', 'effect', 'is_active', 'note']],
+    'standard rule in English' => [ProfanityRule::class, 'en', 'Rule', ['pattern', 'pattern_type', 'effect', 'is_active', 'note']],
+    'site rule without optional fields' => [SiteRule::class, 'ru', 'Правило', ['expression', 'kind']],
+]);
 
 it('uses the columns of a site model with no optional fields', function (): void {
     Config::set('profanity.model', SiteRule::class);

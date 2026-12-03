@@ -3,6 +3,7 @@
 return [
     'model' => 'profanity rule',
     'plural_model' => 'profanity rules',
+    'rule_section' => 'Rule',
     'effect' => 'Effect',
     'pattern' => 'Pattern',
     'pattern_type' => 'Pattern type',

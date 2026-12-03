@@ -15,6 +15,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
 use Filament\Panel;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -99,18 +100,23 @@ it('extends the form and table with site metadata', function (): void {
     Filament::getCurrentPanel()->getPlugin('filament-profanity')
         ->authorUsing(fn (): int => throw new LogicException('A schema without an author must skip the callback.'))
         ->modifyFormUsing(fn (Schema $schema) => $schema->components([
-            ...$schema->getComponents(),
-            TextInput::make('category')->required(),
+            ...$schema->getComponents(withHidden: true),
+            Section::make('Модерация')->columnSpanFull()->schema([
+                TextInput::make('category')->required(),
+            ]),
         ]))
         ->modifyTableUsing(fn (Table $table) => $table->pushColumns([
             TextColumn::make('category'),
         ]));
 
-    Livewire::test(CreateRule::class)
+    $form = Livewire::test(CreateRule::class)
         ->assertFormFieldExists('category')
         ->fillForm(['expression' => 'лотос', 'category' => 'растения'])
         ->call('create')
         ->assertHasNoFormErrors();
+
+    $cards = $form->instance()->getSchema('form')->getComponents();
+    expect(array_map(fn (Section $card) => $card->getHeading(), $cards))->toBe(['Правило', 'Модерация']);
 
     $rule = SiteRule::sole();
     Livewire::test(ListRules::class)

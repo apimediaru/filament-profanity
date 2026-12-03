@@ -72,12 +72,13 @@ class SiteProfanityRule extends Model implements ProfanityRuleModel
 
 ## Расширение формы и таблицы
 
-Колбэки получают настроенные компоненты Filament. Например, если таблица сайта содержит `severity`, а модель определяет связь `author()`, панель может сохранить дополнительное поле и показывать имя автора.
+`modifyFormUsing()` получает схему с карточкой «Правило», в которой собраны поля плагина. В примере сайт добавляет карточку «Модерация» для своего поля `severity` и выводит имя автора через связь `author()` модели.
 
 ```php
 use ApiMedia\FilamentProfanity\ProfanityPlugin;
 use App\Models\SiteProfanityRule;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -88,7 +89,11 @@ $plugin = ProfanityPlugin::make()
     ->modifyFormUsing(function (Schema $schema): void {
         $schema->components([
             ...$schema->getComponents(withHidden: true),
-            TextInput::make('severity')->label('Важность')->required(),
+            Section::make('Модерация')
+                ->columnSpanFull()
+                ->schema([
+                    TextInput::make('severity')->label('Важность')->required(),
+                ]),
         ]);
     })
     ->modifyTableUsing(function (Table $table): void {
@@ -102,6 +107,8 @@ $plugin = ProfanityPlugin::make()
             ]);
     });
 ```
+
+Для полной перестройки формы передайте в `$schema->components()` новый список компонентов. Поля карточки «Правило» доступны через `$section->getChildSchema()->getComponents(withHidden: true)`, их можно перенести в другую раскладку с сохранением настроенной валидации.
 
 `pushColumns()` заменяет колонку с тем же именем. Для более глубокой настройки унаследуйте `ApiMedia\FilamentProfanity\Resources\ProfanityRuleResource` и передайте потомка в `->resource(SiteRuleResource::class)`. Потомок по умолчанию использует пакетные страницы `ListRules`, `CreateRule` и `EditRule` из `ApiMedia\FilamentProfanity\Resources\Pages`. Их можно наследовать, сохраняя заголовочные действия через `parent::getHeaderActions()`. Для подмены страницы в потомке ресурса переопределите `getRulePageClasses()`:
 

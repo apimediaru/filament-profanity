@@ -3,6 +3,7 @@
 return [
     'model' => 'правило фильтра',
     'plural_model' => 'правила фильтра',
+    'rule_section' => 'Правило',
     'effect' => 'Действие',
     'pattern' => 'Паттерн',
     'pattern_type' => 'Тип паттерна',
